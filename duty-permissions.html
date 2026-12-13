@@ -1,0 +1,30 @@
+<section v-if="desk.roleTab==='access'" class="duties duty-access">
+ <div class="line"><h1>分工授权</h1><small>{{d.project}}</small></div>
+ <h2>仅限本次 <small v-if="desk.pending.length">{{desk.pending.length}} 份待确认</small></h2>
+ <p class="muted">普通伙伴修改其他人的分工时，你可以先看具体改动，再决定是否应用。</p>
+ <button v-for="item in desk.pending" :key="item.id" class="role-event" @click="desk.review(item.id)">
+  <img v-if="avatar(item.actor)" class="portrait" :src="avatar(item.actor)" alt="">
+  <span><b>{{item.actor}} 申请调整 {{item.targets.join('、')}} 的分工</b><small>{{item.note||'未填写调整理由'}}</small></span>
+  <time>{{fmt(item.at,true).slice(5,16)}}</time><Icon name="right"/>
+ </button>
+ <p v-if="!desk.pending.length" class="no-request"><Icon name="check"/>暂时没有待确认的调整</p>
+ <h2>长期授权</h2>
+ <p class="muted">分工管理员能直接调整本项目所有伙伴的职责。只有你能授予或撤销管理员权限。授权不包括派工、运行任务和更换收信会话。</p>
+ <div class="member-access" v-for="name in mailboxes" :key="name">
+  <img class="portrait" :src="avatar(name)" alt="">
+  <div><b>{{name}}</b><small :class="{'admin-text':desk.grant(name)?.admin}">{{!desk.grant(name)?'正在读取权限':desk.grant(name).admin?'分工管理员 · 可改全员':'普通伙伴 · 可改自己'}}</small></div>
+  <button class="planBtn" :disabled="!desk.ready||!desk.grant(name)||desk.busy||!!desk.roleIssue" @click="desk.manage(name)">{{desk.grant(name)?.admin?'撤销权限':'设为管理员'}}</button>
+ </div>
+</section>
+<section v-else class="duties duty-log">
+ <div class="line"><h1>变更记录</h1><small>{{d.project}}</small></div>
+ <p class="muted">按时间从新到旧排列。打开分工记录可对比前后内容，恢复时会保存新版本。</p>
+ <button class="role-event" v-for="item in desk.records" :key="item.id" @click="desk.review(item.id)">
+  <span class="event-symbol"><Icon :name="item.kind==='request'?'clock':item.kind==='restore'?'scan':item.kind==='deny'||item.kind==='revoke'?'close':'check'"/></span>
+  <span><b>{{item.actor}} · {{desk.actions[item.kind]}}</b><small>{{item.targets.join('、')||item.subject}}<template v-if="item.origin"> · 关联 #{{item.origin}}</template></small></span>
+  <time>{{fmt(item.at,true)}}</time><Icon name="right"/>
+ </button>
+ <p v-if="desk.logIssue" role="alert">{{desk.logIssue}}</p>
+ <p v-else-if="!desk.records.length" class="empty">{{desk.loading?'正在读取…':'还没有变更记录。保存分工或调整权限后会显示在这里。'}}</p>
+ <button class="link more-log" v-if="desk.more" :disabled="desk.loading" @click="desk.loadLog(true)">加载更早的记录</button>
+</section>

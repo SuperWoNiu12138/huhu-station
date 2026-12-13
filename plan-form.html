@@ -1,0 +1,35 @@
+<form class="planForm" @submit.prevent="plan.save">
+ <div class="subject" v-if="plan.form.subject"><code>{{plan.form.id}}</code><h3>{{plan.form.subject}}</h3></div>
+ <label v-if="!['begin','adopt','reassign'].includes(plan.form.op)">
+  {{({ask:'需要决定什么',assign:'任务名称',approve:'批准说明',decline:'否决原因',finish:'完成结果',cancel:'取消原因'})[plan.form.op]}}
+  <input required v-model="plan.form.text" name="text" maxlength="240" autocomplete="off">
+ </label>
+ <label v-if="['ask','assign'].includes(plan.form.op)">编号 <small>可以改成便于记忆的短名称</small>
+  <input required v-model="plan.form.id" name="id" maxlength="64" autocomplete="off">
+ </label>
+ <div v-if="['assign','reassign'].includes(plan.form.op)">
+  <label>负责人<input name="owner" required v-model="plan.form.owner" maxlength="64" autocomplete="off" placeholder="选择下方伙伴，或直接输入名字"></label>
+  <div class="chooseOwner">
+   <button v-for="name in mailboxes" type="button" :aria-pressed="plan.form.owner===name" @click="plan.form.owner=name">
+    <img v-if="avatar(name)" class="portrait" :src="avatar(name)" alt="">{{name}}
+   </button>
+  </div>
+ </div>
+ <template v-if="plan.form.op==='assign'">
+  <label>计划开始时间 <small>本机时间，留空表示现在</small><input type="datetime-local" name="at" v-model="plan.form.at"></label>
+  <label>关联分支 <small>选填</small><input list="branchNames" v-model="plan.form.branch" name="branch" maxlength="240" autocomplete="off"></label>
+  <datalist id="branchNames"><option v-for="b in branches" :value="b.name"></option></datalist>
+  <label>需要批准的问题<select name="needs" v-model="plan.form.needs"><option value="">无需批准</option>
+   <option v-for="q in plan.questions.filter(q=>q.state!=='declined')" :value="q.id">{{q.id}} · {{q.text}}</option>
+  </select></label>
+  <fieldset v-if="plan.tasks.some(t=>t.state!=='cancelled')"><legend>需要先完成的任务</legend>
+   <label v-for="t in plan.tasks.filter(t=>t.state!=='cancelled')"><input type="checkbox" v-model="plan.form.after" :value="t.id" name="after"><span>{{t.id}} · {{t.title}}</span></label>
+  </fieldset>
+ </template>
+ <p class="hint">{{({approve:'批准后，依赖此决定的任务可能变为可开始。',decline:'否决后，依赖此决定的任务将继续等待。',adopt:'只复制问题摘要，原信保持不变。',cancel:'取消后，依赖这项工作的任务将继续等待。'})[plan.form.op]}}只保存到本机，不会发信或启动任务。</p>
+ <strong class="red" role="alert" v-if="plan.error||plan.outOfDate||!plan.writable">{{plan.error||(plan.outOfDate?'内容有更新，请关闭并核对最新记录。':'暂时无法写入，请检查连接。')}}</strong>
+ <div class="planActions">
+  <button type="submit" class="planBtn submit" :disabled="plan.saving||plan.outOfDate||!plan.writable">{{plan.saving?'保存中…':'确认'+plan.verbs[plan.form.op]}}</button>
+  <button type="button" class="link" @click="close" :disabled="plan.saving">返回</button>
+ </div>
+</form>

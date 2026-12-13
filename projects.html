@@ -1,0 +1,40 @@
+<dialog v-if="live" class="projectDialog" ref="projectDialog" aria-labelledby="projectsTitle" @cancel="directoryBusy&&$event.preventDefault()" @click.self="!directoryBusy&&projectDialog.close()">
+ <article>
+  <div class="line drawerHead">
+   <h2 id="projectsTitle">{{adding?'添加本地项目':'切换项目'}}</h2>
+   <button class="icon" :disabled="directoryBusy" aria-label="关闭项目列表" @click="projectDialog.close()"><Icon name="close"/></button>
+  </div>
+  <div class="body">
+   <template v-if="!adding">
+    <div class="line">
+     <strong>已登记项目 · {{entries.length}}</strong>
+     <button class="projectAdd" :disabled="directoryBusy" @click="startAdding">＋ 添加项目</button>
+    </div>
+    <div class="projectList">
+     <button v-for="p in entries" :key="p.id" :disabled="directoryBusy" :aria-current="currentProject===p.id?'true':undefined" @click="selectProject(p)">
+      <Icon name="repo"/>
+      <span><b>{{projectName(p)}}</b><small>{{p.repo}}</small><small>主线 {{p.primary}} · {{p.id}}</small></span>
+      <strong v-if="currentProject===p.id">当前</strong><Icon v-else name="right"/>
+     </button>
+    </div>
+    <p>切换只影响当前窗口。计划和历史按仓库分开保存，收信会话保持原样。</p>
+   </template>
+   <form v-else class="projectForm" @submit.prevent="registerProject">
+    <label>Git 仓库路径<input v-model.trim="projectInput.repo" required maxlength="1024" placeholder="粘贴本机仓库文件夹的完整路径" autocomplete="off"></label>
+    <small>只读取仓库信息，项目配置保存在驿站。不会切换 Git 分支。</small>
+    <label>主线分支（可选）<input v-model.trim="projectInput.base" placeholder="默认采用当前分支，如 main" maxlength="250"></label>
+    <details>
+     <summary>更多选项 · 信箱、任务和集成</summary>
+     <label>信箱目录<input v-model.trim="projectInput.mail" placeholder="留空则不读取信件" maxlength="1024"></label>
+     <label>任务报告目录<input v-model.trim="projectInput.jobs" placeholder="留空则不采集后台任务" maxlength="1024"></label>
+     <label>集成分支<input v-model.trim="projectInput.integration" placeholder="选填已有的本地分支" maxlength="250"></label>
+     <label>项目标识<input v-model.trim="projectInput.id" placeholder="留空自动生成，用于命令行" maxlength="48" autocomplete="off"></label>
+    </details>
+    <div class="line"><button type="button" class="link" :disabled="directoryBusy" @click="adding=false;directoryError=''">返回列表</button>
+     <button class="projectAdd" type="submit" :disabled="directoryBusy||!projectInput.repo">添加并打开</button></div>
+   </form>
+   <p role="status" v-if="directoryBusy">正在读取项目，请稍候…</p>
+   <p role="alert" v-if="directoryError" class="projectError">{{directoryError}}</p>
+  </div>
+ </article>
+</dialog>

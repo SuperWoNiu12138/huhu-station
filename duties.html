@@ -1,0 +1,20 @@
+<section class="duties">
+ <h1>职责分工</h1>
+ <p class="muted">分工随项目保存，供伙伴和 Harness 查阅。这里不会分配或启动任务。</p>
+ <article v-for="name in mailboxes" :key="name" class="profile">
+  <div class="line">
+   <h2><img class="portrait" :src="avatar(name)" alt="">{{name}}<small v-if="desk.grant(name)?.admin" class="admin-text">分工管理员</small></h2>
+   <div><button v-if="desk.canWrite" class="link" @click="desk.write(name)"><Icon name="mail"/>写信</button>
+    <button class="planBtn" :disabled="!desk.ready||!desk.role(name)" @click="desk.edit(name)">编辑分工</button></div>
+  </div>
+  <template v-if="desk.role(name)">
+   <p>{{desk.role(name).mission||'还没有填写主要职责。'}}</p>
+   <dl>
+    <template v-for="lane in desk.lanes" :key="lane.key">
+     <template v-for="item in desk.role(name)[lane.key]" :key="item.name"><dt>{{lane.label}} · {{item.name}}</dt><dd>{{item.scope}}</dd></template>
+    </template>
+    <template v-if="desk.role(name).report"><dt>完成后汇报</dt><dd>{{desk.role(name).report}}</dd></template>
+   </dl>
+  </template>
+ </article>
+</section>

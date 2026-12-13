@@ -1,0 +1,22 @@
+<div class="presence" role="group" aria-label="伙伴收信状态">
+ <div v-for="p in presence" :key="p.to" class="listener" :data-state="p.state">
+  <button class="listener-open" @click="go(4,p.to)" :title="'查看 '+p.to+' 的收件箱'">
+   <span class="listener-head">
+    <img v-if="avatar(p.to)" class="portrait" :src="avatar(p.to)" alt="">
+    <b>{{p.to}}</b><span v-if="p.unread" class="unread-count">{{p.unread}} 未读</span>
+    <strong><i></i>{{p.label}}</strong>
+   </span>
+   <span class="listener-times" v-if="!delivery?.unavailable">
+    <span v-for="[name,t] in [['最后心跳',p.beat],['最近查信',p.checked],['最近签收',p.received]]" :key="name">
+     {{name}}<time :title="fmt(t,true)">{{presenceTime(t)}}</time>
+    </span>
+   </span>
+  </button>
+  <button class="copy-recovery" v-if="canRecover(p)" @click="copyRecovery(p.to)" :aria-label="'复制 '+p.to+' 的恢复提示'">复制恢复提示</button>
+ </div>
+</div>
+<p v-if="recovery" role="status" class="recovery">
+ {{recovery.done?'已复制，粘贴到 '+recovery.to+' 原收信会话即可。':'请手动复制以下提示，贴回原收信会话。'}}
+ <input readonly aria-label="恢复提示原文" :value="recovery.text" @focus="$event.target.select()" @click="$event.target.select()">
+</p>
+<p class="presence-note">{{delivery?.unavailable?'暂时读不到收信记录。':network!=='实时同步'||problem?'同步中断或尚未完成，暂时无法确认监听状态。':'心跳来自本机等信脚本，'+heartbeatSeconds+' 秒未更新会显示超时。是否收到某封信，请看该信的回执。'}}</p>

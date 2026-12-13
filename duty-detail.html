@@ -1,0 +1,47 @@
+<div class="duty-detail">
+ <template v-if="side==='确认分工权限'&&desk.chosen">
+  <h3>{{desk.chosen.admin?'撤销':'授予'}} {{desk.chosen.name}} 的分工管理员权限？</h3>
+  <p>{{d.project}} · 仅限当前项目</p>
+  <p v-if="desk.chosen.admin">撤销后，{{desk.chosen.name}} 仍能修改自己的分工。再次调整别人的分工需要你逐次确认。已保存的分工保持不变。</p>
+  <p v-else>授权后，{{desk.chosen.name}} 可以直接修改所有伙伴的分工，直到你撤销权限。管理员不能授权其他人，也不会因此获得任务执行权限。</p>
+  <div class="station-actions">
+   <button class="outline" :disabled="desk.busy" @click="close">取消</button>
+   <button class="planBtn submit" :disabled="!desk.ready||desk.busy" @click="desk.toggle">{{desk.chosen.admin?'确认撤销':'确认长期授权'}}</button>
+  </div>
+ </template>
+ <template v-else-if="desk.detail" v-for="item in [desk.detail]" :key="item.id">
+  <h3>{{desk.restoring?'恢复前请核对':desk.actions[item.kind]}}<small> #{{item.id}}</small></h3>
+  <p>{{d.project}} · {{item.actor}} · {{fmt(item.at,true)}}</p>
+  <p v-if="item.subject">{{item.kind==='approve'||item.kind==='deny'?'申请人':'权限对象'}} · {{item.subject}}</p>
+  <p v-if="item.note" class="hint">{{item.note}}</p>
+  <p v-if="item.kind==='request'&&!desk.requestOpen">{{item.decision==='deny'?'申请已被拒绝。':item.decision==='approve'?'本次修改已应用。':'申请状态已变化，请重新打开核对。'}}</p>
+  <p v-if="desk.restoring" class="hint">下方对比当前分工与这次变更前的内容。确认后，涉及的伙伴将一起恢复，不会更改管理员权限。</p>
+  <div class="role-delta" v-for="change in (desk.restoring?item.restore:item.changes)" :key="change.before.name">
+   <h4>{{change.before.name}} <small>版本 {{change.before.revision}} → {{change.after.revision}}</small></h4>
+   <div v-for="row in desk.diffRows(change)" :key="row.label" class="diff-field">
+    <b>{{row.label}}</b>
+    <div class="old"><small>{{desk.restoring?'当前':'变更前'}}</small><span>{{row.before||'未填写'}}</span></div>
+    <div class="next"><small>{{desk.restoring?'恢复后':'变更后'}}</small><span>{{row.after||'未填写'}}</span></div>
+   </div>
+   <p v-if="!desk.diffRows(change).length">内容相同。</p>
+  </div>
+  <template v-if="desk.requestOpen">
+   <p v-if="desk.stale" role="alert">分工或伙伴已经变化，无法应用这份申请。可拒绝后让对方按最新分工重新提交。</p>
+   <p v-else>同意后只应用上面这批调整，不授予长期权限。</p>
+   <div class="station-actions">
+    <button class="outline" :disabled="desk.busy||!desk.ready" @click="desk.decide('deny')">拒绝申请</button>
+    <button class="planBtn submit" :disabled="desk.stale||desk.busy||!desk.ready" @click="desk.decide('approve')">同意并应用本次调整</button>
+   </div>
+  </template>
+  <div v-else-if="item.restore.length" class="station-actions">
+   <button v-if="!desk.restoring" class="planBtn" :disabled="!desk.ready" @click="desk.restoring=true;modal.scrollTop=0">预览恢复</button>
+   <template v-else>
+    <p v-if="desk.stale" role="alert">当前版本有变化，请重新打开记录核对。</p>
+    <button class="outline" :disabled="desk.busy" @click="desk.restoring=false">取消恢复</button>
+    <button class="planBtn submit" :disabled="desk.busy||!desk.ready||desk.stale" @click="desk.decide('restore')">确认恢复并保存</button>
+   </template>
+  </div>
+ </template>
+ <p v-else-if="!desk.error">正在核对分工…</p>
+ <p v-if="desk.error" role="alert">{{desk.error}}</p>
+</div>

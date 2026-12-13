@@ -1,0 +1,36 @@
+{
+  "name": "huhu-station",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "package:local": "node package-release.mjs",
+    "demo": "node --no-warnings setup.mjs demo",
+    "start": "node server.mjs",
+    "typecheck": "tsc --noEmit",
+    "build": "node web-build.mjs && node mcp-build.mjs",
+    "build:mcp": "node mcp-build.mjs",
+    "build:desktop": "node web-build.mjs && node desktop/build.mjs",
+    "snapshot": "node build.mjs",
+    "mcp": "node --no-warnings mcp.mjs",
+    "test:mcp": "node --no-warnings --test mcp.test.mjs",
+    "test": "node --no-warnings --test check.mjs board-evidence.test.mjs service.test.mjs station.test.mjs delivery.test.mjs codex-watch.test.mjs correspondence.test.mjs mcp.test.mjs setup.test.mjs updater.test.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "2.5.0",
+    "jsonc-parser": "3.3.1",
+    "smol-toml": "1.9.1",
+    "vue": "3.5.44",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "2.5.0",
+    "@vue/compiler-dom": "3.5.44",
+    "esbuild": "0.28.2",
+    "typescript": "5.9.3"
+  },
+  "license": "MIT"
+}

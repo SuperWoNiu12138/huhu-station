@@ -1,0 +1,89 @@
+<div class="planDesk">
+ <div class="lead">
+  <div><h1>协作计划</h1><p class="muted">{{d.project}} · 只记录本地计划，派工和执行由 Harness 处理。</p></div>
+  <button v-if="!past&&plan.data" class="outline planHistory" @click="plan.showLog=!plan.showLog"><Icon :name="plan.showLog?'right':'clock'"/>{{plan.showLog?'返回计划':'操作记录'}}</button>
+ </div>
+ <p v-if="past" class="notice">项目历史不含本地计划，返回实时后查看。</p>
+ <template v-else>
+  <p v-if="plan.issue" role="alert" class="notice">{{plan.issue}}<button class="link" @click="plan.load">重新读取</button></p>
+  <p v-else-if="!live" class="readOnly"><Icon name="info"/>正在查看导出时的计划。双击 start.cmd，在桌面版同步后即可编辑。</p>
+  <p v-else-if="plan.notice" class="planSaved" role="status"><Icon name="check"/>{{plan.notice}}<button aria-label="收起提示" @click="plan.notice=''"><Icon name="close"/></button></p>
+  <p v-if="!plan.data&&!plan.issue" class="empty">{{live?'正在读取计划…':'此快照未导出计划。'}}</p>
+  <section v-else-if="plan.showLog&&plan.data" class="planLog">
+   <div class="line"><h2>操作记录</h2><small>最近的操作排在前面</small></div>
+   <div v-for="(e,i) in plan.audit" :key="plan.data.revision-i" class="auditRow">
+    <time>{{fmt(e.time,true)}}</time><b>{{e.verb}}</b>
+    <div>{{e.detail}} <code>{{e.id}}</code></div><span>{{e.owner}}</span>
+   </div>
+   <p class="empty" v-if="!plan.audit.length">还没有本地操作记录。</p>
+  </section>
+  <div class="planGrid" v-else-if="plan.data">
+   <section class="decide">
+    <div class="line"><h2>待决定 <small>{{plan.pending.length}}</small></h2><button v-if="plan.writable" class="planBtn ask" @click="plan.edit('ask')">新建问题</button></div>
+    <article class="planItem" v-for="q in plan.pending" :key="q.id">
+     <div class="planMeta"><code>{{q.id}}</code><time>{{fmt(q.created,true).slice(5,16)}}</time></div>
+     <h3>{{q.text}}</h3><small v-if="q.origin">来自 {{q.origin.from||'未署名来信'}} · {{q.origin.title}}</small>
+     <div class="planActions" v-if="plan.writable">
+      <button class="planBtn approve" @click="plan.edit('approve',q.id,q.text)"><Icon name="check"/>批准</button>
+      <button class="planBtn decline" @click="plan.edit('decline',q.id,q.text)">否决</button>
+     </div>
+    </article>
+    <div class="deskEmpty" v-if="!plan.pending.length&&!plan.incoming.length">
+     <img v-if="fox" :src="fox" alt="">
+     <div><b>暂时没有要拍板的事</b><p>来信里标记为「待作者定」的问题会出现在这里。</p></div>
+    </div>
+    <div class="mailPlans" v-if="plan.incoming.length">
+     <h4>待核对的来信 · {{plan.incoming.length}}</h4>
+     <article class="planItem" v-for="item in plan.incoming" :key="item.key">
+      <p>{{item.events[0].text}}</p>
+      <small>{{item.events[0].from||'未署名'}} · {{item.events[0].title}}</small>
+      <div class="planActions">
+       <button v-if="plan.writable&&item.id&&!plan.questions.some(q=>q.id===item.id)" class="planBtn adopt" @click="plan.edit('adopt',item.id,item.events[0].text)">导入问题</button>
+       <small v-else-if="!item.id">无编号，请手动新建</small><small v-else-if="plan.questions.some(q=>q.id===item.id)">编号已占用</small>
+       <button class="link" @click="openPlanLetter(item.events[0])">查看来信<Icon name="right"/></button>
+      </div>
+     </article>
+    </div>
+    <details v-if="plan.settled.length" class="archive">
+     <summary>已决定 · {{plan.settled.length}}</summary>
+     <article v-for="q in plan.settled" :key="q.id" class="planItem">
+      <div class="planMeta"><b :class="q.state==='approved'?'teal':'red'">{{plan.stateLabel[q.state]}}</b><code>{{q.id}}</code><time>{{fmt(q.decided,true).slice(5,16)}}</time></div>
+      <h3>{{q.text}}</h3><p>{{q.note}}</p>
+     </article>
+    </details>
+   </section>
+   <section class="queue">
+    <div class="line"><h2>任务排期 <small v-if="plan.ready">{{plan.ready}} 项可开始</small></h2><button v-if="plan.writable" class="planBtn assign" @click="plan.edit('assign')">分配任务</button></div>
+    <div class="planFilters" v-if="plan.tasks.length">
+     <select aria-label="任务状态" v-model="plan.status"><option value="open">未结束</option><option value="ready">可开始</option><option value="waiting">等待中</option><option value="running">进行中</option><option value="closed">已结束</option><option value="all">全部状态</option></select>
+     <select aria-label="负责人" v-model="plan.owner"><option value="">全部负责人</option><option v-for="name in plan.owners" :key="name">{{name}}</option></select>
+    </div>
+    <div v-if="!plan.tasks.length" class="deskEmpty emptyQueue">
+     <span class="crewHeads"><img v-for="name in mailboxes.slice(0,3)" :src="avatar(name)" alt=""><small v-if="mailboxes.length>3">+{{mailboxes.length-3}}</small></span>
+     <div><b>还没有安排任务</b><p>给伙伴分配工作，选好开始时间和需要先完成的事。</p></div>
+    </div>
+    <p v-else-if="!plan.shown.length" class="empty">没有符合条件的任务。<button class="link" @click="plan.owner='';plan.status='all'">查看全部</button></p>
+    <article class="planItem" v-for="t in plan.shown" :key="t.id">
+     <div class="planMeta"><b :class="{teal:['ready','done'].includes(t.state),red:t.state==='waiting'}">{{plan.stateLabel[t.state]}}</b>
+      <span class="jobOwner"><img v-if="avatar(t.owner)" class="portrait" :src="avatar(t.owner)" alt="">{{t.owner}}</span>
+      <time :title="fmt(t.at,true)">计划 {{fmt(t.at,true).slice(0,16)}}</time>
+     </div>
+     <h3>{{t.title}}</h3>
+     <div class="planMeta taskKeys"><code>{{t.id}}</code><span v-if="t.needs">决定 {{t.needs}}</span><span v-if="t.after.length">前置 {{t.after.join('、')}}</span>
+      <button v-if="t.branch&&branches.some(b=>b.name===t.branch)" class="link" @click="openBranch(t.branch)"><Icon name="branch"/>{{t.branch}}</button>
+      <code v-else-if="t.branch">{{t.branch}}</code>
+     </div>
+     <p v-if="t.blockers.length" class="blockers">{{t.blockers.join(' · ')}}</p>
+     <p v-if="t.result">{{t.result}}</p>
+     <div v-if="plan.writable&&!['done','cancelled'].includes(t.state)" class="planActions">
+      <button v-if="t.state==='ready'" class="planBtn begin" @click="plan.edit('begin',t.id,t.title)">标记开始</button>
+      <button v-if="t.state==='running'" class="planBtn finish" @click="plan.edit('finish',t.id,t.title)">标记完成</button>
+      <button v-else class="planBtn reassign" @click="plan.edit('reassign',t.id,t.title,t.owner)">改派</button>
+      <button class="link cancel" @click="plan.edit('cancel',t.id,t.title)">取消任务</button>
+     </div>
+    </article>
+   </section>
+  </div>
+  <footer v-if="plan.data"><span>计划读取于 {{fmt(plan.data.asOf,true)}}</span><span>{{live?'本机计划库':'只读快照'}}</span></footer>
+ </template>
+</div>

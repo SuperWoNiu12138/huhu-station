@@ -1,0 +1,21 @@
+<form class="station-form" @submit.prevent="desk.send">
+ <fieldset :disabled="desk.busy">
+  <legend>收件人 <small>{{desk.mail.replyTo?'回复原发件人':'可多选，每位伙伴各收一封'}}</small></legend>
+  <div class="recipient-list">
+   <label v-for="name in mailboxes" :key="name" v-show="!desk.mail.replyTo||desk.mail.to.includes(name)">
+    <input type="checkbox" :value="name" v-model="desk.mail.to" :disabled="!!desk.mail.replyTo">
+    <img v-if="avatar(name)" class="portrait" :src="avatar(name)" alt="">{{name}}
+   </label>
+  </div>
+  <label>主题<input name="title" required maxlength="120" v-model.trim="desk.mail.title" placeholder="想和伙伴聊什么？"></label>
+  <label>正文<textarea required maxlength="12000" rows="10" v-model="desk.mail.body" placeholder="写下想说的话，支持 Markdown 文本。"></textarea></label>
+  <small>以 {{desk.ownerName}} 的名义投到当前信箱。已开启提醒的伙伴可能被唤醒，发信不会授权执行任务。</small>
+ </fieldset>
+ <p v-if="desk.error" role="alert">{{desk.error}}</p>
+ <div class="station-actions">
+  <button type="button" class="outline" :disabled="desk.busy" @click="close">取消</button>
+  <button class="planBtn submit" :disabled="!desk.canWrite||desk.busy||!desk.mail.to.length||!desk.mail.body.trim()||!desk.mail.title.trim()">
+   <Icon name="mail"/>{{desk.busy?'正在投递…':desk.mail.to.length>1?'发送给 '+desk.mail.to.length+' 位伙伴':'发送'}}
+  </button>
+ </div>
+</form>

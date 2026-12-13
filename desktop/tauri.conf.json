@@ -1,0 +1,21 @@
+{
+  "productName": "狐狐驿站",
+  "version": "0.1.0",
+  "identifier": "io.github.superwoniu12138.huhu-station",
+  "build": {
+    "frontendDist": "ui"
+  },
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": "default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'"
+    }
+  },
+  "bundle": {
+    "active": false,
+    "icon": [
+      "ui/fox.png",
+      "icons/icon.ico"
+    ]
+  }
+}

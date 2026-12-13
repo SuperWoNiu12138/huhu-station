@@ -1,0 +1,8 @@
+body{margin:0;background:#f8f8f6;color:#232b35;font:15px/1.65 "Microsoft Yahei UI",sans-serif}
+main{min-height:100vh;display:flex;align-items:center;justify-content:center;flex-direction:column;text-align:center}
+h1{font-size:26px;color:#a94220;letter-spacing:1px;margin:10px 0 0}
+p{color:#616976;max-width:440px;margin:6px 22px 18px}
+.track{height:3px;width:152px;background:#e8e5df;overflow:hidden;border-radius:2px}
+.track:after{content:"";display:block;height:100%;width:40%;background:#d65f31;animation:load 1.1s ease-in-out infinite alternate}
+@keyframes load{to{transform:translateX(150%)}}
+@media(prefers-reduced-motion:reduce){.track:after{animation:none}}

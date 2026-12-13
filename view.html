@@ -1,0 +1,470 @@
+<header>
+ <div class="wrap nav">
+  <button class="brand" @click="go(0)" aria-label="返回工作台">
+   <img v-if="logo" class="logo" :src="logo" alt="">狐狐驿站
+  </button>
+  <button v-if="live" class="repo projectTrigger" aria-label="切换或添加项目" aria-haspopup="dialog" :title="d?.repo||'切换项目'" :disabled="plan.saving||scanning" @click="showProjects"><Icon name="repo"/><span>{{d?.project||'选择项目'}}</span><Icon name="right"/></button>
+  <span class="repo" v-else-if="d"><Icon name="repo"/>{{d.project}}</span>
+  <nav><button v-for="i in [0,1,2,3,4,7,5,6]" :key="i" :aria-current="tab===i?'page':undefined" @click="go(i,i===4&&desk.mine?'@mine':'')">{{titles[i]}}<i v-if="i===4&&desk.mine" class="new personal-dot" :title="desk.mine+' 封写给你的未读信'"></i></button></nav>
+  <div class="connection" v-if="d">
+   <button @click="panel('数据来源')" :title="'采集时间 '+fmt(d.generated,true)"><i :class="{ok:live&&!past&&!pinned&&network==='实时同步'}"></i>{{pinned?'检查快照':past?'历史回看':network}}<time>{{fmt(d.generated,true).slice(-8)}}</time></button>
+   <button class="icon" :aria-label="live?'重新采集':'同步说明'" :title="live?'重新采集':'如何更新快照'" :disabled="busy||scanning" @click="pinned?inspect():refresh()"><Icon :class="{spin:busy}" :name="live?'scan':'info'"/></button>
+  </div>
+ </div>
+</header>
+<main class="wrap" v-if="d">
+ <div v-if="past" class="notice">正在回看 {{fmt(d.generated,true)}} 的记录<button @click="recall()">返回实时 <Icon name="next"/></button></div>
+ <div v-if="problem||network==='正在重连'||d.warnings.length" class="notice warn">{{problem||(network==='正在重连'?'与本机服务断开，正在重连。':d.warnings.join(' '))}}</div>
+ <template v-if="tab===0">
+<div class="dashboard">
+ <section class="inbox" :class="{needs:decisions.length||ambiguous||missing||!past&&plan.pending.length}">
+  <div class="seal"><Icon :name="decisions.length||ambiguous||unread.length?'mail':'check'"/></div>
+  <div>
+   <template v-if="!past&&plan.pending.length">
+    <h1>{{plan.pending.length}} 件事等你拍板</h1>
+    <button class="action" @click="go(7)">查看待决定事项<Icon name="right"/></button>
+   </template>
+   <h1 v-else-if="d.mailConfigured===false">主线 {{primary}} · {{d.branches.length}} 个工作分支</h1>
+   <h1 v-else>{{decisions.length?decisions.length+' 件事等你拍板':ambiguous?'有待核对的决定':unread.length?'信箱里有 '+unread.length+' 封未读信':'信箱里没有待定标记'}}</h1>
+   <button v-if="ambiguous" class="action" @click="go(4)">{{ambiguous}} 条记录需要核对原信<Icon name="right"/></button>
+   <button v-else-if="!desk.mine&&!missing&&!decisions.length&&unread.length" class="link" @click="go(4,'new')">查看未读信件<Icon name="right"/></button>
+   <button v-else-if="d.mailConfigured===false" class="link" @click="go(1)">查看分支和工作树<Icon name="right"/></button>
+   <p v-else-if="!desk.mine&&!missing&&!decisions.length&&(past||!plan.pending.length)">这里只统计信里明确写出的「待作者定」。</p>
+   <button v-if="desk.mine" class="action" @click="go(4,'@mine')">有 {{desk.mine}} 封写给你的未读信<Icon name="right"/></button>
+   <button v-if="desk.pending.length" class="action" @click="go(6);desk.roleTab='access'">{{desk.pending.length}} 份分工调整等你确认<Icon name="right"/></button>
+   <button v-if="missing" class="action" @click="go(4,'new')">{{missing}} 有未读信，查看监听状态<Icon name="right"/></button>
+   <button v-for="item in decisions" class="action" @click="openLetter(item.m)">{{item.text}}<Icon name="right"/></button>
+  </div>
+  <button class="source" @click="panel('数据来源')"><Icon name="info"/>数据来源</button>
+ </section>
+ <section class="road">
+  <div class="line"><h2>协作进度</h2><button class="link" @click="go(1,tracking.length?'active':'')">分支详情 <Icon name="next"/></button></div>
+  <div class="milestones">
+   <button @click="trackedView='all'" :aria-pressed="trackedView==='all'"><b>{{tracking.length}}</b>已登记</button>
+   <Icon name="next"/>
+   <button @click="trackedView='batch'" :aria-pressed="trackedView==='batch'"><b>{{inBatch.length}}</b>进了集成</button>
+   <Icon name="next"/>
+   <button @click="trackedView='dev'" :aria-pressed="trackedView==='dev'"><b>{{inDev.length}}</b>进了主线 {{primary}}</button>
+   <button v-if="outside.length" @click="trackedView='outside'" :aria-pressed="trackedView==='outside'" class="outside">还有 {{outside.length}} 项未进集成</button>
+  </div>
+  <div class="route routeHead"><span>工作内容</span><span>负责人</span><span class="progressHead"><span>登记</span><span>集成</span><span>主线</span></span><span>审查与测试</span></div>
+  <button v-for="b in focusRows" :key="b.name" class="route work" @click="openBranch(b.name)" :title="b.name+' · '+flags(b)">
+   <div><b>{{topic(b)}}</b>
+    <small v-if="b.devVersion">-dev 版已进主线 · 原补丁{{b.master?'已进':'未进'}} master</small>
+    <small v-else-if="waiting(b)">{{b.tracking.progress}}</small>
+    <small v-else-if="b.tracking.progress.includes('待合')">已进{{b.dev?'主线':'集成'}}，清单仍写着待合</small>
+   </div>
+   <span class="owner"><img v-if="avatar(b.tracking.owner)" class="portrait" :src="avatar(b.tracking.owner)" alt=""><i v-else :class="{desktop:b.tracking.owner.includes('桌面'),claude:b.tracking.owner.includes('Claude')}"></i>{{b.tracking.owner}}</span>
+   <span class="roadmap" :aria-label="flags(b)">
+    <span class="station hit"><Icon name="check"/></span><span class="rail" :class="{hit:b.integration}"></span>
+    <span class="station" :class="{hit:b.integration}"><Icon v-if="b.integration" name="check"/></span><span class="rail" :class="{hit:reached(b)&&b.integration}"></span>
+    <span class="station" :class="{hit:reached(b)}"><Icon v-if="reached(b)" name="check"/></span>
+   </span>
+   <span class="marks"><span v-if="expired(b)" :class="{reviewOld:outstanding(b)}">只审过旧提交</span><span v-else-if="covers(b)">已审</span>
+    <span v-if="tested(b)">已测</span><span v-else-if="b.records.some(r=>r.tests)" class="red">仅旧版已测</span><small v-if="!tested(b)&&!reviews(b).length&&!b.records.some(r=>r.tests)">未记录</small>
+   </span>
+   <Icon name="right"/>
+  </button>
+  <div v-if="!focusRows.length" class="empty">这一阶段没有登记的分支。<button class="link" @click="trackedView='all'">查看全部</button></div>
+  <div class="guide"><span>进度按 Git 当前提交核对，已审和已测表示有对应记录。</span><button @click="panel('数据来源')">Git · 进行中.md · 报告 · {{fmt(d.generated,true).slice(-8)}}</button></div>
+ </section>
+ <section class="focus notices">
+  <button v-if="!past&&(plan.pending.length||plan.ready||plan.issue)" class="batchLine planShortcut" @click="go(7)">
+   <span class="symbol"><Icon name="clock"/></span><b>协作计划</b>
+   <span>{{plan.issue||[plan.pending.length?plan.pending.length+' 件事待决定':'',plan.ready?plan.ready+' 项任务可开始':''].filter(Boolean).join('，')}}</span><Icon name="right"/>
+  </button>
+  <button v-if="integration" class="batchLine" @click="openBranch(integration.name)">
+   <span class="symbol"><Icon name="merge"/></span><b>当前集成</b>
+   <span>{{integration.name}} {{integration.dev?'已进主线':'还没进主线'}}，{{tested(integration)?'有本版测试记录':pastTest?'仅旧版有测试记录':'未记录本版测试'}}</span><Icon name="right"/>
+  </button>
+  <button v-if="files.length" class="link overlapLink" @click="browse('files',multiple?'multiple':localCount?'local':'')">
+   <span class="symbol"><Icon name="branch"/></span><b>文件重叠</b><span>{{multiple?multiple+' 个文件在多棵工作树都有未提交改动':localCount?localCount+' 个重叠文件有未提交改动':files.length+' 个文件涉及多个分支'}}{{ws.scope.full?'':' · 仅比较提交'}}</span><Icon name="right"/>
+  </button>
+  <button v-if="risks.length" class="link" @click="go(1,'openReview')">
+   <span class="symbol"><Icon name="alert"/></span><b>审查提醒</b><span>{{risks.length}} 个尚未合入的分支只审过旧提交</span><Icon name="right"/>
+  </button>
+ </section>
+ <section class="news">
+  <div class="line"><h2>最近来信</h2><button class="link" @click="go(4)">打开信箱<Icon name="next"/></button></div>
+  <button v-for="m in d.messages.slice(0,3)" class="telegram" @click="openLetter(m)">
+   <i :class="{new:m.unread}"></i><span><img v-if="avatar(m.from)" class="portrait" :src="avatar(m.from)" alt=""><template v-if="m.from">{{m.from}} <Icon name="next"/> </template><template v-else>给 </template>{{m.to}}</span>
+   <b>{{m.title}}</b><time>{{m.when.slice(5)}}</time><Icon name="right"/>
+  </button>
+  <p v-if="!d.messages.length" class="empty">{{d.mailConfigured===false?'本项目未配置信箱':'暂无信件'}}</p>
+ </section>
+</div>
+ </template>
+ <template v-else-if="tab===7"><!-- plan --></template>
+ <template v-else-if="tab===6">
+  <div v-if="desk.live" class="switcher crew-tabs" role="group" aria-label="伙伴视图">
+   <button :aria-pressed="desk.roleTab==='crew'" @click="desk.roleTab='crew'">伙伴合照</button>
+   <button :aria-pressed="desk.roleTab==='duties'" @click="desk.roleTab='duties'">职责分工</button>
+   <button :aria-pressed="desk.roleTab==='access'" @click="desk.roleTab='access'">分工授权<span v-if="desk.pending.length">{{desk.pending.length}}</span></button>
+   <button :aria-pressed="desk.roleTab==='log'" @click="desk.roleTab='log'">变更记录</button>
+  </div>
+  <p v-if="desk.live&&desk.roleNotice" class="notice duty-notice" role="status">{{desk.roleNotice}}<button class="link" @click="desk.roleNotice=''">关闭</button></p>
+  <p v-if="desk.live&&desk.roleIssue" class="notice warn duty-notice" role="alert">{{desk.roleIssue}}</p>
+  <template v-if="desk.live&&desk.roleTab==='duties'"><!-- duties --></template>
+  <template v-else-if="desk.live&&desk.roleTab!=='crew'"><!-- permissions --></template>
+  <section v-else class="crew" :class="{human:mode==='human'}">
+   <div class="crew-title">
+    <h1>{{desk.ownerName}}说，看信箱！</h1>
+    <div v-if="canChangeLook" class="crew-mode" role="group" aria-label="伙伴形象">
+     <button v-for="(label,key) in looks" :key="key" :aria-pressed="mode===key" :disabled="savingLook" @click="changeLook(key)">
+      <img v-if="avatar('Codex',key)" :src="avatar('Codex',key)" alt="">{{label}}
+     </button>
+    </div>
+   </div>
+   <p v-if="lookError" class="look-error" role="status">{{lookError}}</p>
+   <img v-if="lineup" class="lineup" :key="mode" :src="lineup" :alt="mode==='human'?'星光下的驿站里，Claude、Gemini 和 Codex 站在柜台后，站长和送信的小赤狐在前排':'从左到右是银狐 Codex、红狐 Claude、挥旗的站长、送信的小赤狐和星耳猫 Gemini'">
+   <div class="names" role="group" aria-label="选择伙伴查看分工">
+    <button v-for="p in partners" :key="p.name" @click="selected=p.name" :aria-pressed="selected===p.name">{{p.name}}</button>
+   </div>
+   <div class="team-extra" v-if="extra.length||live&&!past&&d.mailConfigured">
+    <button v-for="p in extra" :key="p.to" @click="selected=p.name" :aria-pressed="selected===p.name"><img class="portrait" :src="avatar(p.name)" alt="">{{p.name}}</button>
+    <button v-if="live&&!past&&d.mailConfigured" class="add-partner" :aria-expanded="addingPartner" :disabled="partnerSaving" @click="showAddPartner">{{addingPartner?'取消添加':'＋ 添加伙伴'}}</button>
+   </div>
+   <form class="join" v-if="live&&!past&&d.mailConfigured&&addingPartner" @submit.prevent="addPartner">
+    <label>伙伴名称<input v-model="newName" maxlength="32" required placeholder="例如 小星" autocomplete="off"></label>
+    <button class="scanBtn" :disabled="partnerSaving||network!=='实时同步'||!!problem">创建空信箱</button>
+    <small>在当前信箱目录新建「给{{newName.trim()||'伙伴名'}}.md」。共用信箱的项目都会看到它。自动提醒需单独接入。</small>
+    <small role="alert" v-if="partnerError">{{partnerError}}</small>
+   </form>
+   <p v-if="added" role="status" class="join-result">已创建给 {{added}} 的信箱，正在同步。</p>
+   <div class="intro" aria-live="polite">
+    <div>
+     <h2><img v-if="avatar(partner.name)" class="portrait" :src="avatar(partner.name)" alt="">{{partner.name}}<small>{{mode==='human'&&partner.humanRole||partner.role}}</small></h2>
+     <p>{{desk.live&&partner.to&&desk.role(partner.to)?.mission||partner.note}}</p>
+     <div v-if="desk.live&&partner.to" class="partner-actions">
+      <button class="link" :disabled="!desk.ready||!desk.role(partner.to)" @click="desk.edit(partner.to)">编辑分工</button>
+      <button class="link" v-if="desk.canWrite" @click="desk.write(partner.to)"><Icon name="mail"/>写信</button>
+     </div>
+     <div v-if="live&&!past&&partner.to" class="portrait-edit">
+      <label>更换头像<input type="file" accept="image/png,image/jpeg,image/webp" :disabled="portraitSaving" @change="setPortrait"></label>
+      <button v-if="custom(partner.name,mode)" type="button" :disabled="portraitSaving" @click="setPortrait()">恢复默认</button>
+      <small>仅用于本项目的{{looks[mode]}}形象</small>
+     </div>
+     <small v-if="portraitError" role="alert">{{portraitError}}</small>
+    </div>
+    <button v-if="partner.name===desk.ownerName&&d.mailConfigured" class="link" @click="go(4,'@mine')">给我的信 <Icon name="next"/></button>
+    <button v-else class="link" @click="go(partner.tab,partner.to)">{{partner.to?'查看 '+partner.to+' 的收件箱':partner.tab===4?'查看所有来信':'返回工作台'}} <Icon name="next"/></button>
+   </div>
+   <div v-if="presence.length" class="crew-presence">
+    <h2>收信状态</h2>
+    <!-- presence -->
+   </div>
+  </section>
+ </template>
+ <template v-else>
+  <div class="lead"><h1>{{titles[tab]}}</h1><button class="source" @click="panel('数据来源')"><Icon name="info"/>数据来源</button>
+   <button v-if="tab===4&&desk.live&&d.mailConfigured" class="planBtn assign write-mail" :disabled="!desk.canWrite" @click="desk.write()"><Icon name="mail"/>写信</button>
+  </div>
+  <div v-if="tab===4&&d.mailConfigured!==false" class="switcher mail-tabs" role="group" aria-label="信箱视图">
+   <button :aria-pressed="!desk.folder" @click="go(4)">全部往来</button>
+   <button :aria-pressed="desk.folder==='@mine'" @click="go(4,'@mine')">给我的信<span v-if="desk.mine">{{desk.mine}}</span></button>
+   <button :aria-pressed="desk.folder==='@reports'" @click="go(4,'@reports')">工作汇报</button>
+   <button :aria-pressed="desk.folder==='@sent'" @click="go(4,'@sent')">我发出的</button>
+  </div>
+  <p v-if="tab===4&&desk.notice" role="status" class="notice">{{desk.notice}}</p>
+  <div v-if="tab===4&&!desk.folder" class="post" :class="{monitored:presence.length}">
+  <div v-if="d.mailConfigured===false"><h2>本项目未配置信箱</h2><p>没有读取其他项目的信件。</p></div>
+  <div v-else><h2>{{unread.length?unread.length+' 封信还没读':'信件都已读完'}}</h2>
+   <template v-if="presence.length"><!-- presence --></template>
+   <div v-else class="lanterns">
+    <span v-for="to in mailboxes"><i :class="{lit:unread.some(m=>m.to===to)}"></i>给 {{to}} · {{unread.filter(m=>m.to===to).length}} 封未读</span>
+   </div>
+  </div>
+  <img v-if="fox" class="mail-fox" :src="fox" alt="叼着信的小赤狐">
+ </div>
+  <div v-if="tab===4&&!desk.folder&&wake" class="mail-watch" role="group" aria-label="Codex 自动收信">
+   <img class="portrait" :src="avatar('Codex')" alt="">
+   <div class="watch-info" aria-live="polite">
+    <b>Codex 自动收信</b> <strong :class="{ready:wakeLabel==='监听中'}">{{wakeLabel}}</strong>
+    <small>会话 …{{wake.target}} · {{wake.enabled?'关闭驿站后继续等信':'恢复后会检查未读信件'}}<span v-if="wake.queuedAt"> · 上次排队 {{fmt(wake.queuedAt,true).slice(5,16)}}</span></small>
+    <small v-if="wake.enabled&&wake.failed">有 {{wake.failed}} 封信提醒失败，重试只处理仍未读的信。</small>
+    <small v-if="wake.uncertain">有 {{wake.uncertain}} 封信未确认排队结果，请核对会话和未读信件。</small>
+    <small v-if="wakeError" role="alert">{{wakeError}}</small>
+   </div>
+   <button v-if="wake.enabled&&wake.failed" class="link" :disabled="wakeBusy" @click="wakeAction('retry')">重试提醒</button>
+   <button class="scanBtn" :disabled="wakeBusy" @click="wakeAction(wake.enabled?'pause':'resume')">{{wake.enabled?'暂停监听':'恢复监听'}}</button>
+  </div>
+   <div v-if="tab===1" class="switcher" role="group" aria-label="分支视图">
+   <button :aria-pressed="lens==='branches'" @click="browse('branches')">分支列表 <span>{{d.branches.length}}</span></button>
+   <button :aria-pressed="lens==='files'" @click="browse('files')">文件重叠 <span v-if="ws">{{files.length}}</span></button>
+   <button :aria-pressed="lens==='trees'" @click="browse('trees')">工作树 <span v-if="ws">{{trees.length}}</span></button>
+  </div>
+  <template v-if="tab===1&&lens!=='branches'">
+   <div class="scope" v-if="ws">
+    <div>
+     <b>{{ws.scope.full?'已检查本地工作树':'仅比较分支提交'}}</b>
+     <small>基线 {{ws.scope.base}} · {{ws.scope.candidates.length}} 个候选分支 · {{fmt(d.generated,true)}}</small>
+    </div>
+    <div class="scope-actions" v-if="live&&!past">
+     <button v-if="pinned" class="link" @click="release">返回实时</button>
+     <button class="scanBtn" :disabled="scanning||network==='正在同步'" @click="inspect"><Icon name="scan" :class="{spin:scanning}"/>{{scanning?(scanProgress||'正在核对分支…'):pinned?'重新检查':'检查未提交改动'}}</button>
+    </div>
+   </div>
+   <p v-if="pinned||scanning||scanError" class="scopeInfo" role="status">{{scanError||(scanning?'逐棵读取工作树，完成前保留原数据。':'正在查看本次检查快照。可返回实时查看最新的提交。')}}</p>
+   <details class="scopeInfo red" v-if="ws&&(ws.scope.skipped.length||ws.scope.unavailable.length)">
+    <summary>{{ws.scope.skipped.length}} 个分支跳过比较，{{ws.scope.unavailable.length}} 棵工作树无法检查</summary>
+    <code v-for="label in [...ws.scope.skipped,...ws.scope.unavailable]">{{label}}</code>
+   </details>
+   <p class="scopeInfo" v-if="ws&&!ws.scope.full&&(!live||past)">{{past?'此版本没有检查未提交改动。':'此快照只包含提交。运行 node build.mjs --full 后重新打开，可查看未提交改动。'}}</p>
+  </template>
+  <div v-if="tab===1||tab===2||tab===4" class="filters">
+   <label><Icon name="search"/><input id="find" v-model="search" type="search" :placeholder="tab===1?(lens==='files'?'搜索文件名、文件夹或分支':lens==='trees'?'搜索工作树、分支或提交号':'搜索分支、提交号或负责人'):tab===2?'搜索任务或工作目录':'搜索标题、收发件人或相关分支'"><kbd>/</kbd></label>
+   <select v-if="tab===1&&lens==='files'" v-model="filter" aria-label="改动来源">
+    <option value="">常规文件 · {{files.length}}</option>
+    <option v-if="ws?.scope.full" value="multiple">多处都有未提交 · {{multiple}}</option>
+    <option v-if="ws?.scope.full" value="local">含未提交 · {{localCount}}</option>
+    <option v-if="ws?.scope.full" value="committed">仅分支提交</option>
+    <option value="products">疑似构建产物 · {{rows.length-files.length}}</option>
+    <option value="all">全部文件 · {{rows.length}}</option>
+   </select>
+   <select v-if="tab===1&&lens==='trees'" v-model="filter" aria-label="工作树筛选">
+    <option value="">全部工作树</option>
+    <option v-if="ws?.scope.full" value="local">有未提交改动</option>
+    <option value="attention">路径或检查异常</option><option value="included">已被基线包含</option>
+    <option value="locked">已锁定</option><option value="detached">游离提交</option>
+   </select>
+   <select v-model="filter" v-if="tab===1&&lens==='branches'" aria-label="分支筛选">
+    <option value="">全部分支</option><option value="active">已登记</option><option value="openReview">未合入 · 只审过旧提交</option><option value="stale">只审过旧提交</option>
+    <option value="reviewed">已审当前版</option><option value="empty">未记录审查</option><option value="tested">已测当前版</option>
+    <option value="waiting">{{integration?'未进集成或主线':'未进主线'}}</option><option v-if="integration" value="batch">已进集成，未进主线</option><option value="dev">已进主线 {{primary}}</option>
+    <option v-if="d.flowus" value="flow">有 FlowUs 记录</option><option v-if="d.branches.some(b=>b.devVersion)" value="patch">-dev 版已进主线</option>
+    <option value="local">本地分支</option><option value="remote">远端跟踪</option>
+   </select>
+   <template v-if="tab===2">
+    <select v-model="filter" aria-label="任务状态"><option value="">全部状态</option><option v-for="s in counts" :value="s.key">{{s.name}} · {{s.total}}</option><option value="missing">已结束未出报告 · {{missingCount}}</option></select>
+    <select v-model="group" aria-label="目录"><option value="">全部目录</option><option v-for="g in groups">{{g}}</option></select>
+   </template>
+   <select v-if="tab===4" v-model="filter" aria-label="信件筛选"><option value="">全部信件</option><option value="new">未读</option><option v-for="to in mailboxes" :value="to">{{desk.folder==='@mine'||desk.folder==='@reports'?'来自':'给'}} {{to}}</option></select>
+   <button class="outline" @click="tab===1?resetLens(lens):go(tab,tab===4?desk.folder:'')">重置</button>
+  </div>
+  <template v-if="tab===1&&lens!=='branches'">
+   <section class="list" v-if="!ws"><p class="empty">这版快照没有工作树记录，换一版或重新采集后查看。</p></section>
+   <section class="list" v-else-if="lens==='files'">
+    <div class="line"><h2>{{results.length}} 个重叠文件</h2><small>同一文件也可能来自共同提交，能否合并需另行核对。</small></div>
+    <button v-if="selectedBranch" class="clearScope" @click="selectedBranch=''" aria-label="清除分支限定">{{selectedBranch}}<Icon name="close"/></button>
+    <div class="fileRow columns"><span>文件与目录</span><span>涉及分支或工作树</span><span>改动来源</span></div>
+    <button v-for="r in results.slice(0,limit)" :key="r.file" class="fileRow item" @click="openFile(r.file)">
+     <div><b>{{r.file.split('/').at(-1)}}</b><small>{{r.file.includes('/')?r.file.slice(0,r.file.lastIndexOf('/')):'根目录'}}{{r.product?' · 疑似构建产物':''}}</small></div>
+     <div class="branchSummary"><code>{{r.touched[0].name}}</code><small>共 {{r.touched.length}} 处</small></div>
+     <span :class="{red:r.local>1,teal:r.local===1}">{{r.local?r.local+' 处有未提交改动':'分支提交'}}</span><Icon name="right"/>
+    </button>
+    <button class="more" v-if="results.length>limit" @click="limit+=30">显示更多</button>
+    <p class="empty" v-if="!results.length">在本次比较范围里没有匹配的文件。</p>
+   </section>
+   <section class="list" v-else>
+    <div class="line"><h2>{{treeRows.length}} 棵工作树</h2><small>只读查看，未检查的目录不会标为干净。</small></div>
+    <div class="treeRow columns"><span>分支与工作目录</span><span>基线包含</span><span>工作区状态</span></div>
+    <button v-for="w in treeRows.slice(0,limit)" class="treeRow item" :key="w.path" @click="openTree(w.path)">
+     <div><b>{{w.branch||(w.bare?'裸仓库':'游离提交')}} <em v-if="w.primary">主检出</em><em v-if="w.locked">锁定</em></b><small>{{w.path}}</small></div>
+     <span>{{w.inBase===true?'已包含':w.branch===ws.scope.base?'基线本身':w.inBase===false?'未包含':'未知'}}</span>
+     <span :class="{red:w.prunable||w.inspect==='unavailable',teal:w.modified>0}">{{treeLabel(w)}}</span><Icon name="right"/>
+    </button>
+    <button class="more" v-if="treeRows.length>limit" @click="limit+=30">显示更多</button>
+    <p class="empty" v-if="!treeRows.length">没有匹配的工作树。</p>
+   </section>
+  </template>
+  <section class="list" :class="{withFlow:d.flowus}" v-if="tab===1&&lens==='branches'">
+   <div class="line listHeading"><h2>{{filtered.length}} 个分支</h2>
+    <div class="flowSync" v-if="d.flowus">
+     <small>{{d.flowus.fetched?'FlowUs · '+fmt(d.flowus.fetched)+' 同步':'FlowUs · 尚未同步'}}</small>
+     <button class="link" v-if="live&&!past&&!pinned" :disabled="flowBusy" @click="syncFlow(true)">{{flowBusy?'更新中…':'更新任务表'}}</button>
+    </div>
+    <small v-else>Git · 进行中.md · 本地报告</small>
+   </div>
+   <p role="status" class="reviewHelp red" v-if="d.flowus&&((!past&&flowError)||d.flowus.problem)">{{(!past&&flowError)||d.flowus.problem}} {{d.flowus.fetched?'保留上次成功同步的记录。':'本地审查和 Git 仍可查看。'}}</p>
+   <p v-if="olderReviews" class="reviewHelp">只审过旧提交表示审查报告对应另一个提交号。分支是否落后要另看 Git 差异。<button class="link" @click="filter=filter==='stale'?'':'stale'">{{filter==='stale'?'取消筛选':'查看全部 '+olderReviews+' 条'}}</button></p>
+   <div class="branchRow columns"><span>分支与当前提交</span><span>本地审查</span><span v-if="d.flowus">FlowUs 审核 / 状态</span><span>测试提交</span><span>Git 状态</span><span>登记进度</span></div>
+   <button class="branchRow item" v-for="b in filtered.slice(0,limit)" :key="b.name" @click="openBranch(b.name)">
+    <div><code>{{b.name}}</code><small>{{short(b.sha)}} · {{b.tracking?.owner||(b.remote?'远端跟踪':'本地')}}</small></div>
+    <div :class="{reviewOld:outstanding(b)}">{{review(b)}}<small v-if="reviews(b)[0]">{{expired(b)?'审过 ':''}}{{short((covers(b)||reviews(b)[0]).commit)}} · {{(covers(b)||reviews(b)[0]).verdict}}</small></div>
+     <div v-if="d.flowus" class="flowCell">
+      <template v-if="b.flow?.length"><span>{{flowSummary(b).label}}</span>
+       <small>{{flowSummary(b).detail}}</small>
+      </template><small v-else>{{d.flowus.fetched?'无匹配':'暂无数据'}}</small>
+     </div>
+    <span>{{tested(b)?short(b.sha):b.records.some(r=>r.tests)?'仅历史记录':'未记录'}}</span>
+    <span>{{stage(b)}}<small v-if="hasMaster">{{b.devVersion&&!b.master?'补丁候选 · ':''}}{{b.master?'已进 master':'未进 master'}}</small></span>
+    <span>{{b.tracking?progress(b):'未登记'}}</span><Icon name="right"/>
+   </button>
+   <button class="more" v-if="filtered.length>limit" @click="limit+=30">显示更多</button>
+   <p class="empty" v-if="!filtered.length">没有匹配的分支</p>
+  </section>
+  <section class="list" v-if="tab===2">
+    <div class="line listHeading"><h2>{{taskRows.length}} 条任务</h2>
+     <span class="flowSync"><small>{{search.trim()?'搜索全部历史':expandedTasks?'全部历史':'未结束、近 24 小时结束或缺报告'}}</small>
+      <button class="link" v-if="archived&&!search.trim()" :aria-expanded="expandedTasks" @click="expandedTasks=!expandedTasks">{{expandedTasks?'收起历史':'展开更早的 '+archived+' 条'}}</button>
+     </span>
+    </div>
+   <div class="taskRow columns"><span>任务</span><span>退出情况</span><span>开始时间参考</span><span>日志更新</span><span>结束标记</span></div>
+   <button class="taskRow item" v-for="t in taskRows.slice(0,limit)" :key="t.id" @click="openTask(t)">
+     <div class="jobName"><img class="portrait" v-if="t.group==='codex-run'&&avatar('后台 Codex')" :src="avatar('后台 Codex')" alt="后台 Codex"><div><code>{{t.name}}</code><small>{{t.group}}</small></div></div>
+    <span :class="{red:t.status==='error'||t.quiet}">{{status(t)}} {{t.code}}<small v-if="missingReport(t)">未出报告</small></span>
+    <time>{{fmt(t.start)}}</time><time>{{fmt(t.log)}}</time><time>{{t.prior?'上一轮':fmt(t.done)}}</time><Icon name="right"/>
+   </button>
+   <button class="more" v-if="taskRows.length>limit" @click="limit+=30">显示更多</button>
+   <p class="empty" v-if="!taskRows.length">{{d.jobs?'没有匹配的任务':'本项目未配置任务报告目录'}}</p>
+  </section>
+  <template v-if="tab===3">
+   <div class="pairs">
+    <section v-for="x in d.diffs" :key="x.tip+x.base">
+     <div class="line"><h2>{{x.tip}} <small>对比</small> {{x.base}}</h2><button class="link" @click="openBranch(x.tip)">详情<Icon name="next"/></button></div>
+     <div class="numbers"><button @click="openDiff(x,'added')"><strong>{{x.ahead}}</strong>领先提交<Icon name="right"/></button><button @click="openDiff(x,'missing')"><strong>{{x.behind}}</strong>落后提交<Icon name="right"/></button></div>
+     <button v-for="b in d.integrations.filter(b=>b.name===x.tip)" class="link" @click="openBranch(b.name)">{{tested(b)?'已测':'当前测试未记录'}}，{{b.dev?'已进主线':'未进主线'}} · {{short(b.sha)}}<Icon name="right"/></button>
+    </section>
+   </div>
+   <p v-if="!d.diffs.length" class="empty">主线 {{primary}} 暂无可比较的集成或远端跟踪分支。</p>
+   <p class="note">按 Git 提交历史比较。远端跟踪引用取自本地缓存。</p>
+  </template>
+  <section v-if="tab===4" class="list">
+   <div class="line"><h2>{{letters.length}} 封信</h2><small>查看不会改变已读状态</small></div>
+   <button v-for="m in letters" class="mailrow item" @click="openLetter(m)"><span><i :class="{new:m.unread}"></i><img v-if="avatar(m.from)" class="portrait" :src="avatar(m.from)" alt=""><template v-if="m.from">{{m.from}} <Icon name="next"/></template><template v-else>给 </template>{{m.to}}</span><b><small v-if="m.kind==='report'&&desk.folder!=='@reports'" class="report-flag">汇报</small>{{m.title}}</b><time>{{m.when}}<small :class="{activeMail:receipt(m)||replyFor(m)}">{{mailStatus(m)}}</small></time><Icon name="right"/></button>
+   <p class="empty" v-if="!letters.length">{{d.mailConfigured===false?'添加项目时可在「更多选项」中指定信箱目录。':filter||search?'没有匹配的信件。':desk.folder==='@reports'?'还没有工作汇报。伙伴完成工作后可直接汇报结果。':desk.folder==='@mine'?'还没有伙伴写信给你。':desk.folder==='@sent'?'你发出的信会显示在这里。':'暂无信件。'}}</p>
+  </section>
+  <section class="list" v-if="tab===5">
+   <div class="line"><h2>状态变更</h2><small v-if="live">本机 SQLite · 保留最近 100 版</small></div>
+   <p class="note" v-if="!live">当前是导出的静态快照。双击 start.cmd 启动实时版，查看本机历史。</p>
+   <button v-for="v in history" :key="v.id" class="version item" @click="recall(v)">
+    <time>{{fmt(v.generated,true)}}</time><div><b>{{v.changes[0]}}</b><small v-if="v.changes.length>1">另有 {{v.changes.length-1}} 项变动</small></div><span>回看 <Icon name="right"/></span>
+   </button>
+  </section>
+ </template>
+  <footer v-if="tab!==6&&tab!==7"><button @click="panel('数据来源')">采集于 {{fmt(d.generated,true)}} · {{['Git、信箱和报告','Git 和审查报告','done.txt、run.log','Git rev-list','本地 Markdown 信箱','SQLite'][tab]}}</button><span>{{tab===4&&desk.canWrite?'本机信箱':'只读 · 本机数据'}}</span></footer>
+</main>
+<main v-else class="wrap empty">{{problem||network}}…</main>
+<dialog ref="modal" @cancel="(plan.saving||desk.busy)&&$event.preventDefault()" @click.self="close" @close="!modal?.open && close()" aria-labelledby="drawerTitle">
+ <article v-if="d">
+  <div class="line drawerHead"><div class="drawerTitle"><button v-if="stack.length" @click="back" class="link backBtn"><Icon name="right"/>返回</button><h2 id="drawerTitle">{{side}}</h2></div><button @click="close" class="icon" aria-label="关闭"><Icon name="close"/></button></div>
+  <div class="body">
+   <template v-if="side==='写信'||side==='回复来信'"><!-- write-letter --></template>
+   <template v-else-if="side==='编辑分工'"><!-- edit-duties --></template>
+   <template v-else-if="side==='分工变更详情'||side==='确认分工权限'"><!-- change-detail --></template>
+   <template v-else-if="tab===7&&side===plan.verbs[plan.form.op]"><!-- plan-form --></template>
+   <template v-else-if="side==='分支详情'&&branch">
+    <h3>{{branch.name}}</h3><p>{{branch.devVersion?'原分支 · ':''}}{{flags(branch)}}</p>
+    <p v-if="branch.devVersion" class="reviewHelp"><code>{{branch.devVersion.name}}</code> 已进 {{primary}}，依据为{{branch.devVersion.via}} <code>{{short(branch.devVersion.sha)}}</code>。上方显示原分支的 Git 状态，两版内容可能有差异。</p>
+    <div v-if="d.flowus" class="flowDetails">
+     <h4>FlowUs · 任务分配</h4>
+     <p v-if="!branch.flow?.length">{{d.flowus.fetched?'没有匹配该分支名的记录。':'尚未取得任务表。'}}</p>
+     <p v-for="r in branch.flow">审核 {{r.review||'未填'}} · 状态 {{r.status||'未填'}}<br>
+      <small>记录 {{r.id.slice(0,8)}} · {{r.commit?r.commit+(matchesHead(branch,r)?' 与当前一致':' 与当前不同'):'未标明提交'}} </small></p>
+     <small v-if="d.flowus.fetched">{{fmt(d.flowus.fetched,true)}} 同步。表内审核与本地报告分别记录。</small>
+    </div>
+    <p v-if="expired(branch)" class="reviewHelp">报告审的是 <code>{{short(reviews(branch)[0].commit)}}</code>，当前是 <code>{{short(branch.sha)}}</code>。旧结论仅供参考，是否需要补审取决于这两次提交的差异。</p>
+    <button class="jump" v-if="touching(branch.name)" @click="browse('files','all',branch.name)"><Icon name="branch"/>涉及 {{touching(branch.name)}} 个重叠文件<Icon name="right"/></button>
+    <dl><dt>当前提交</dt><dd><code>{{branch.sha}}</code></dd><dt>提交时间</dt><dd>{{fmt(branch.time,true)}}</dd><dt>工作树</dt><dd>{{branch.work||'未记录'}}</dd>
+     <dt>登记负责人</dt><dd>{{branch.tracking?.owner||'未记录'}}</dd><dt>登记范围</dt><dd>{{branch.tracking?.scope||'未记录'}}</dd>
+     <dt>登记进度</dt><dd>{{branch.tracking?.progress||'未记录'}}</dd><dt>审查记录</dt><dd :class="{reviewOld:outstanding(branch)}">{{review(branch)}}</dd>
+     <dt>当前测试</dt><dd>{{tested(branch)?.tests||'未记录'}}</dd>
+    </dl>
+    <button class="file" v-if="branch.tracking&&d.board" @click="showSource(d.board)"><Icon name="file"/>进行中.md<Icon name="right"/></button>
+    <details class="reports"><summary>审查与测试原始记录 · {{branch.records.length}}</summary>
+    <p v-if="!branch.records.length">未记录可关联到提交的报告。</p>
+    <div class="evidence" v-for="r in branch.records">
+     <div class="line"><b :class="{teal:r.commit===branch.sha}">{{r.commit===branch.sha?'覆盖当前提交':r.review?'旧提交的审查':'历史提交'}}</b><code :title="r.commit">{{short(r.commit)}}</code></div>
+     <p v-if="r.verdict">{{r.extra?'初审':r.review?'审查意见':'任务结论'}}　{{r.verdict}}</p><p v-if="r.batch">当时安排　{{r.batch}}</p>
+     <p v-if="r.tests">{{r.tests}}</p><p v-if="r.delta">此后新增 {{r.delta}} 次提交</p><small>{{r.kind}}</small>
+     <button class="file" @click="showSource(r.source)"><Icon name="file"/>{{r.source.file}}<time>{{fmt(r.source.mtime)}}</time><Icon name="right"/></button>
+     <template v-if="r.extra"><small>另有分组核实意见，未单独绑定当前提交。</small><button class="file" @click="showSource(r.extra)"><Icon name="file"/>{{r.extra.file}}<Icon name="right"/></button></template>
+    </div>
+    </details>
+   </template>
+   <template v-else-if="side==='任务详情'&&task">
+    <h3><img v-if="task.group==='codex-run'&&avatar('后台 Codex')" class="portrait" :src="avatar('后台 Codex')" alt="后台 Codex"> {{task.id}}</h3><p>{{status(task)}} · 退出码 {{task.code??'未记录'}} · {{hasReport(task)?'已有本轮报告':'未找到本轮报告'}}</p>
+    <dl><dt>工作目录线索</dt><dd>{{task.work||'未记录'}}</dd><dt>开始时间参考</dt><dd>{{fmt(task.start,true)}}</dd>
+     <dt>日志最后更新</dt><dd>{{fmt(task.log,true)}}</dd><dt>结束标记</dt><dd>{{fmt(task.done,true)}}{{task.prior?'（上一轮）':''}}</dd></dl>
+    <p>开始时间参考任务书修改时间或日志创建时间。缺少本轮结束标记且日志超过 {{d.quietMinutes}} 分钟未更新时，会提示可能卡住。</p>
+    <button class="file" v-for="s in task.sources" @click="showSource(s)"><Icon name="file"/>{{s.file}}<time>{{fmt(s.mtime)}}</time><Icon name="right"/></button>
+   </template>
+   <template v-else-if="side==='信件详情'&&letter">
+    <h3>{{letter.title}}</h3><p><template v-if="letter.kind==='report'">工作汇报 · </template><template v-if="letter.from">{{letter.from}} 发</template>给 {{letter.to}} · {{letter.when}} · {{letter.unread&&desk.marked!==letter.deliveryId?'未读':'已读'}}</p>
+    <p v-if="desk.reading">正在读取信件…</p>
+    <p v-if="desk.error" role="alert">{{desk.error}}</p>
+    <pre class="message-body" v-if="desk.loaded">{{desk.details||'（没有正文）'}}</pre>
+    <div v-if="desk.canWrite&&desk.loaded&&letter.to===desk.ownerName" class="letter-actions">
+     <button v-if="letter.unread&&desk.marked!==letter.deliveryId" class="planBtn" :disabled="desk.busy" @click="desk.markRead">标为已读</button>
+     <button v-if="letter.from&&mailboxes.includes(letter.from)" class="planBtn assign" :disabled="desk.busy" @click="desk.write(letter.from,letter)">回复 {{letter.from}}</button>
+    </div>
+    <p v-if="receipt(letter)">查收于 {{fmt(receipt(letter).received,true)}}<template v-if="receipt(letter).working"> · 开始处理于 {{fmt(receipt(letter).working,true)}}</template></p>
+    <button v-if="replyFor(letter)" class="file" @click="openLetter(replyFor(letter))"><Icon name="mail"/>查看回信 · {{replyFor(letter).title}}<Icon name="right"/></button>
+    <button v-if="!desk.loaded&&!desk.reading" class="file" @click="showSource(letter.source,letter)"><Icon name="file"/>{{live&&!past&&!pinned?'查看信件原文':'查看来源'}} · {{letter.source.file}}<Icon name="right"/></button>
+    <template v-if="letter.related.length"><h4>信里提到的分支</h4><button v-for="name in letter.related" class="file" @click="openBranch(name)"><Icon name="branch"/>{{name}}<Icon name="right"/></button></template>
+    <button v-for="id in (letter.taskIds||[]).filter(id=>d.tasks.some(t=>t.id===id))" class="file" @click="taskById(id)"><Icon name="clock"/>任务 · {{id}}<Icon name="right"/></button>
+    <p>查看不会标为已读。查收和处理时间由收件方确认，回复按信件编号关联。</p>
+   </template>
+   <template v-else-if="side==='文件重叠'&&overlap">
+    <h3>{{overlap.file}}</h3>
+    <p>{{overlap.touched.length}} 处改到了同一路径。{{overlap.local?'其中 '+overlap.local+' 处包含工作区改动。':''}}请对照各分支的改动内容确认是否冲突。</p>
+    <p v-if="overlap.product" class="hint">按路径推测是构建产物，默认列表已折叠此类文件。</p>
+    <button v-for="t in overlap.touched" class="touchRow" @click="openTouch(t.name)">
+     <div><code>{{t.name}}</code><small>{{branches.find(b=>b.name===t.name)?.tracking?.owner||'未登记负责人'}}</small></div>
+     <span :class="{teal:t.local}">{{t.local?(t.committed?'提交 + 未提交':'未提交'):'已提交'}}</span><Icon name="right"/>
+    </button>
+    <p>以 {{ws.scope.base}} 为比较基线。多个分支可能继承了同一次修改。</p>
+   </template>
+   <template v-else-if="side==='工作树详情'&&tree">
+    <h3>{{tree.branch||(tree.bare?'裸仓库':'游离提交')}}</h3>
+    <p>{{tree.primary?'主检出 · ':''}}{{treeLabel(tree)}}</p>
+    <dl><dt>工作目录</dt><dd>{{tree.path}}</dd><dt>当前提交</dt><dd><code>{{tree.sha||'未知'}}</code></dd>
+     <dt>基线包含</dt><dd>{{tree.branch===ws.scope.base?'基线本身':tree.inBase===true?'已包含':tree.inBase===false?'未包含':'无法判断'}}</dd>
+     <dt>锁定</dt><dd>{{tree.locked?'已锁定':'未锁定'}}</dd><dt>检查状态</dt><dd>{{tree.prunable?'Git 提示路径待核对':tree.inspect==='checked'?'已检查暂存、未暂存和未跟踪文件':tree.inspect==='unavailable'?({changed:'检查期间分支或提交已变化',timeout:'读取超过 30 秒，请稍后重试',failed:'Git 无法读取工作目录'}[tree.reason]||'工作目录失联或检查期间有变化'):'未读取本地修改'}}</dd>
+    </dl>
+    <button class="file" v-if="branches.some(b=>b.name===tree.branch)" @click="openBranch(tree.branch)"><Icon name="branch"/>查看分支时间线<Icon name="right"/></button>
+    <button class="file" v-if="touching(tree.branch||tree.path)" @click="browse('files','all',tree.branch||tree.path)"><Icon name="file"/>查看 {{touching(tree.branch||tree.path)}} 个重叠文件<Icon name="right"/></button>
+    <p>已包含只代表基线包含当前提交。清理前仍需核实未提交内容和其他人的使用情况。</p>
+   </template>
+   <template v-else-if="side==='提交差异'&&diff">
+    <h3>{{direction==='added'?diff.tip:diff.base}} 独有的提交</h3>
+    <p>与 {{direction==='added'?diff.base:diff.tip}} 比较，共 {{direction==='added'?diff.ahead:diff.behind}} 条。最多显示 1,000 条。</p>
+    <div class="commit" v-for="c in diff[direction]"><code>{{c.sha}}</code><time>{{fmt(c.time)}}</time></div>
+   </template>
+   <template v-else-if="side==='数据来源'">
+    <h3>{{d.project}}</h3><p>采集时间　{{fmt(d.generated,true)}}</p>
+    <p v-if="live">本机服务监听文件变化，定时复查。每次状态变化后写入本地 SQLite。回看历史时展示当时采集的摘要，来源文件可能已更新。</p>
+    <p v-else>双击 refresh.cmd 重新导出静态页。双击 start.cmd 启动桌面版，查看自动更新和历史。</p>
+    <h4>Git 分支</h4><p>{{d.repo}}</p>
+    <p>本地与 origin 跟踪分支分别计数。目标历史包含分支当前提交才标记合入。挑选提交、压缩合并和变基可能产生不同提交号。未与远端同步。</p>
+    <h4>信箱与审查</h4><p>仅比较完整提交号。审查覆盖表示提交号一致，结论见原报告。任务报告与审查记录分开显示，未记录的结果留空。</p>
+    <p>工作台按信中的「待作者定」标记统计，已按编号明确决定或撤回的事项不再提醒。状态不明时请核对原信。下列登记未对应到单一 Git 分支。</p>
+    <p v-for="x in d.unlinked">{{x.label}} · {{x.owner}} · {{x.progress}}</p>
+    <button v-if="d.board" class="file" @click="showSource(d.board)"><Icon name="file"/>进行中.md</button>
+    <h4 v-if="d.flowus">FlowUs</h4><p v-if="d.flowus">只读「任务分配」，按完整分支名关联审核和状态。表中结论不会改变 Git 合入状态。</p>
+    <h4>后台任务</h4><p>{{d.jobs}}</p><p>扫描 codex-run、code-review-* 和 video-pilot 中的任务目录。退出码取自 done.txt，日志时间取自 run.log。已结束且有本轮报告的任务在 24 小时后折叠，搜索覆盖全部历史。不能单凭这些记录断定进程仍在运行。</p>
+   </template>
+   <p v-else>这条记录已更新，请回到列表查看。</p>
+   <section class="activity" v-if="trail" aria-label="时间线">
+    <div class="line"><h4>时间线</h4><small>{{times.length}} 条记录</small></div>
+    <div class="connections" v-if="trail.jobs.length||trail.branches.length">
+     <button v-for="id in trail.jobs" class="jump" @click="taskById(id)"><Icon name="clock"/>任务 · {{id}} <Icon name="right"/></button>
+     <button v-for="name in trail.branches" class="jump" @click="openBranch(name)"><Icon name="branch"/>分支 · {{name}} <Icon name="right"/></button>
+    </div>
+    <p v-if="trail.workHints.length" class="hint">另有 {{trail.workHints.length}} 条记录工作目录相同，缺少报告佐证，未归入时间线。</p>
+    <p v-if="historyNote">{{historyNote}}</p>
+    <ol class="timeline" v-if="times.length">
+     <li v-for="e in times" :data-kind="e.type">
+      <div class="stamp"><strong>{{eventTitle(e)}}</strong><small>{{clocks[e.clock]}} <time v-if="e.at">{{fmt(e.at,true)}}</time></small></div>
+      <button v-if="e.type==='mail'&&eventLetter(e)" class="eventMail" @click="openLetter(eventLetter(e))">{{e.title}} <Icon name="right"/></button>
+      <p v-else-if="eventText(e)">{{eventText(e)}}</p>
+      <small v-if="e.type==='inclusion'">只知道这次采集时的包含关系，实际变更时间未知。</small>
+      <template v-if="e.type==='review'||e.type==='report'">
+       <div class="metaRow"><span :class="e.current?'teal':'red'">{{e.current?'当前提交':'其他提交'}} · {{short(e.commit)}}</span><span v-if="e.actor">{{e.actor}}</span><span v-if="e.extra">初审</span></div>
+       <small v-if="side==='任务详情'&&e.task!==task.id">同分支的其他记录，未关联到本轮任务。</small>
+       <p v-if="e.tests">测试 · {{e.tests}}</p>
+       <p v-if="e.batch">当时安排 · {{e.batch}}</p>
+       <small v-if="e.delta">此后新增 {{e.delta}} 次提交</small>
+       <button v-if="e.source" class="file" @click="showSource(e.source)"><Icon name="file"/>{{e.source.file}}<Icon name="right"/></button>
+       <button v-if="e.extra" class="file" @click="showSource(e.extra)"><Icon name="file"/>分组核实 · {{e.extra.file}}<Icon name="right"/></button>
+      </template>
+     </li>
+    </ol>
+    <p v-else>还没有能对应到这条记录的事件。</p>
+   </section>
+   <div class="original" v-if="source"><h4>来源文件</h4><a v-if="!live" :href="source.url" target="_blank" rel="noopener noreferrer" class="link">打开 {{source.file}} <Icon name="next"/></a><input readonly :value="pathOf(source)" @focus="$event.target.select()" aria-label="本机文件路径"><pre>{{sourceText}}</pre></div>
+   <small v-if="!['写信','回复来信','编辑分工','信件详情','分工变更详情','确认分工权限'].includes(side)&&(tab!==7||side!==plan.verbs[plan.form.op])">采集于 {{fmt(d.generated,true)}} · 只读</small>
+  </div>
+ </article>
+</dialog>
+<!-- projects -->

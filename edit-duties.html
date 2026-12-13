@@ -1,0 +1,24 @@
+<form class="station-form duties-form" @submit.prevent="desk.save">
+ <fieldset :disabled="desk.busy">
+  <legend><img class="portrait" :src="avatar(desk.editing.name)" alt="">{{desk.editing.name}} <small>{{d.project}}</small></legend>
+  <label>主要职责<textarea v-model="desk.editing.mission" required maxlength="600" rows="3" placeholder="这位伙伴长期负责哪些工作？"></textarea></label>
+  <div v-for="lane in desk.lanes" :key="lane.key" class="duty-group">
+   <div class="line"><b>{{lane.label}}分工</b>
+    <button type="button" class="link" @click="desk.editing[lane.key].push({name:'',scope:''})">＋ 添加{{lane.label}}</button>
+   </div>
+   <small v-if="!desk.editing[lane.key].length">{{lane.key==='models'?'写明不同模型分别擅长或负责什么。':'写明适合交给子代理的工作和边界。'}}</small>
+   <div v-for="(item,i) in desk.editing[lane.key]" :key="i" class="duty-row">
+    <input required v-model="item.name" :aria-label="lane.label+'名称 '+(i+1)" :placeholder="lane.placeholder" maxlength="80">
+    <button type="button" class="link" :aria-label="'移除'+lane.label+' '+(i+1)" @click="desk.editing[lane.key].splice(i,1)">移除</button>
+    <textarea required rows="2" :aria-label="lane.label+'职责 '+(i+1)" v-model="item.scope" maxlength="400" placeholder="负责范围、交付内容或限制"></textarea>
+   </div>
+  </div>
+  <label>完成后汇报什么<textarea rows="3" maxlength="600" v-model="desk.editing.report" placeholder="例如 结果、验证方法和遗留问题"></textarea></label>
+  <small>只保存本项目的分工说明。选择模型、派工和运行任务由 Harness 处理。</small>
+ </fieldset>
+ <p v-if="desk.editConflict" role="alert">这份分工刚刚有更新。草稿仍保留在这里，请复制需要的内容，重新打开后核对。</p>
+ <p v-if="desk.error" role="alert">{{desk.error}}</p>
+ <div class="station-actions"><button type="button" class="outline" :disabled="desk.busy" @click="close">取消</button>
+  <button class="planBtn submit" :disabled="desk.busy||!desk.ready||desk.editConflict||!desk.editing.mission.trim()">{{desk.busy?'保存中…':'保存分工'}}</button>
+ </div>
+</form>
